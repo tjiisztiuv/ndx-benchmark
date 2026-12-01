@@ -74,6 +74,46 @@ class TestBacktestEngine(unittest.TestCase):
         self.assertAlmostEqual(stats["max_dd"], -0.25)
         self.assertEqual(stats["max_underwater_days"], 2)
 
+    def test_multi_asset_t_plus_1_scaling_and_no_double_cash_yield(self):
+        idx = pd.bdate_range("2020-01-01", periods=4)
+        df = pd.DataFrame(
+            {
+                "close": [100.0, 110.0, 110.0, 121.0],  # day1 +10%, day2 0%, day3 +10%
+                "gld_ret_1d": [np.nan, np.nan, 0.05, 0.05],  # day1 unavailable -> weight forced 0
+                "sgov_ret_1d": [0.0, 0.0002, 0.0002, 0.0002],
+                "us3m": [5.04, 5.04, 5.04, 5.04],  # 0.0002/day
+            },
+            index=idx,
+        )
+        # Day 0: 0.5 ndx + 0.5 sgov (sum=1.0 -> cash_income=0 even if cash_yield=True)
+        # Day 1: 1.5 ndx + 1.5 gold (sum=3.0 -> clipped proportionally to max_leverage=2.0 -> 1.0 ndx + 1.0 gold)
+        weights = pd.DataFrame(
+            {
+                "ndx": [0.5, 1.5, 1.0, 1.0],
+                "gold": [0.0, 1.5, 0.0, 0.0],
+                "sgov": [0.5, 0.0, 0.0, 0.0],
+            },
+            index=idx,
+        )
+        res = run_backtest_window(
+            df,
+            weights,
+            strategy_name="multi",
+            config=BacktestConfig(
+                max_leverage=2.0,
+                rate_mode="fixed",
+                financing_rate=0.0504,
+                cash_yield=True,
+                trading_days=252,
+            ),
+        )
+        # Day 1 uses Day 0 weights (0.5 ndx, 0.5 sgov): 0.5*0.10 + 0.5*0.0002 = 0.0501 (no extra cash_income)
+        self.assertAlmostEqual(res.strategy_returns.iloc[1], 0.0501)
+        # Day 2 uses scaled Day 1 weights (1.0 ndx, 1.0 gold): 1.0*0.0 + 1.0*0.05 - 1.0*0.0002 = 0.0498
+        self.assertAlmostEqual(res.strategy_returns.iloc[2], 0.0498)
+        self.assertIsNotNone(res.applied_weights)
+        self.assertAlmostEqual(res.applied_leverage.iloc[2], 2.0)
+
 
 if __name__ == "__main__":
     unittest.main()

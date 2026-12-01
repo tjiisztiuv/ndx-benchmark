@@ -55,6 +55,9 @@ class FredSpec:
 YAHOO_SPECS: Dict[str, YahooSpec] = {
     "spx": YahooSpec("spx", "^GSPC", "S&P 500 Index", max_ffill_days=10),
     "qqq": YahooSpec("qqq", "QQQ", "Invesco QQQ Trust ETF (Adj Close)", use_adj_close=True, max_ffill_days=10),
+    "gld": YahooSpec("gld", "GLD", "SPDR Gold Shares ETF (Adj Close)", use_adj_close=True, max_ffill_days=10),
+    "vustx": YahooSpec("vustx", "VUSTX", "Vanguard Long-Term Treasury Fund (Adj Close)", use_adj_close=True, max_ffill_days=10),
+    "sgov": YahooSpec("sgov", "SGOV", "iShares 0-3 Month Treasury Bond ETF (Adj Close)", use_adj_close=True, max_ffill_days=10),
     "vix": YahooSpec("vix", "^VIX", "CBOE Volatility Index (VIX)", max_ffill_days=10),
     "vxn": YahooSpec("vxn", "^VXN", "CBOE Nasdaq-100 Volatility Index (VXN)", max_ffill_days=10),
     "vix3m": YahooSpec("vix3m", "^VIX3M", "CBOE 3-Month Volatility Index (VIX3M)", max_ffill_days=10),

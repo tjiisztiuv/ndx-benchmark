@@ -41,9 +41,11 @@ def generate_target_leverage(df: pd.DataFrame) -> pd.Series:
 | **均线趋势** | `sma_20`, `sma_50`, `sma_100`, `sma_200`, `sma_250`, `ema_12`, `ema_26`, `sma200_slope_20d`, `sma_score` | 1985-10 | `sma_score` 为 0~5 五线评分 |
 | **动量震荡** | `rsi_7`, `rsi_14`, `macd`, `macd_signal`, `macd_hist`, `roc_20`, `roc_60`, `roc_120`, `roc_252` | 1985-10 | 全量历史预热，无冷启动缺失 |
 | **回撤/分位** | `ath`, `drawdown`, `high_252d`, `low_252d`, `from_high_1y_pct`, `from_low_1y_pct`, `ma250_dev_pct`, `pct_rank_10y` | 1985-10 | `pct_rank_10y` 为因果 10 年滚动分位 |
-| **实际波动率** | `rvol_20`, `rvol_30`, `rvol_60`, `rvol_252`, `rvol_30_pct_rank_10y` | 1985-10 | 年化实际波动率（%） |
+| **实际波动率** | `rvol_10`, `rvol_20`, `rvol_30`, `rvol_60`, `rvol_252`, `rvol_30_pct_rank_10y` | 1985-10 | 年化实际波动率（%） |
 | **跨资产** | `spx_close`, `ndx_spx_ratio`, `ndx_spx_roc60`, `dxy`, `dxy_roc60` | 1985-10 | 30 年全覆盖 |
-| **跨资产(ETF/商品)** | `qqq_adj_close`, `qqq_ret_1d`, `gold`, `wti_oil` | 1999~2000 | QQQ 含分红复权 |
+| **跨资产(ETF/商品/债)** | `qqq_adj_close`, `qqq_ret_1d`, `gold`, `gold_ret_1d`, `gld_adj_close`, `gld_ret_1d`, `vustx_adj_close`, `bond_ret_1d`, `sgov_adj_close`, `sgov_ret_1d`, `wti_oil` | 1986~2020 | `vustx`（1986+）与 `sgov_ret_1d`（上市前由 `us3m-9bp` 衔接）均 30 年全覆盖 |
+
+> **多资产策略扩展**：若策略同时配置多个资产（如纳指 + 黄金 + 长债 / SGOV），可定义 `generate_target_weights(df) -> pd.DataFrame`，列名为资产键（支持 `ndx`、`qqq`、`gold`、`gld`、`bond`、`sgov`），引擎按严格 T+1、总敞口融资与单腿换手之和统一清算，且同样执行多资产 Look-ahead 因果自检。
 | **波动率情绪** | `vix`, `vix_sma20`, `vix_5d_chg`, `vega_guard_ratio`, `vix_pct_rank_5y` | 1990-01 | **30 年全覆盖** |
 | **波动率(中期)** | `vxn`, `vix3m`, `vix_term_ratio` | 2001 / 2006 | 10y 全覆盖；20y/30y 早期为 NaN |
 | **利率与利差** | `us10y`, `us2y`, `us3m`, `fed_funds`, `spread_10y2y`, `spread_10y3m` | 1985-10 | **30 年全覆盖**（FRED DGS10/DGS2/DTB3） |

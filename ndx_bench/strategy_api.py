@@ -6,10 +6,12 @@ import importlib.util
 import inspect
 import os
 from dataclasses import dataclass
-from typing import Callable, List, Optional, Tuple
+from typing import Callable, List, Optional, Tuple, Union
 
 import numpy as np
 import pandas as pd
+
+SignalOutput = Union[pd.Series, pd.DataFrame]
 
 
 class BaseStrategy:
@@ -19,8 +21,8 @@ class BaseStrategy:
     description: str = ""
     required_columns: List[str] = ["close"]
 
-    def generate_target_leverage(self, df: pd.DataFrame) -> pd.Series:
-        raise NotImplementedError("Subclasses must implement generate_target_leverage(df).")
+    def generate_target_leverage(self, df: pd.DataFrame) -> SignalOutput:
+        raise NotImplementedError("Subclasses must implement generate_target_leverage(df) or generate_target_weights(df).")
 
 
 @dataclass
@@ -28,7 +30,7 @@ class LoadedStrategy:
     name: str
     description: str
     required_columns: List[str]
-    fn: Callable[[pd.DataFrame], pd.Series]
+    fn: Callable[[pd.DataFrame], SignalOutput]
     source_path: Optional[str] = None
 
 
@@ -58,19 +60,21 @@ def load_strategy_from_file(path: str) -> LoadedStrategy:
 
     default_name = os.path.splitext(os.path.basename(abs_path))[0]
 
-    if hasattr(mod, "generate_target_leverage") and callable(mod.generate_target_leverage):
-        fn = mod.generate_target_leverage
-        name = str(getattr(mod, "NAME", default_name))
-        desc = str(getattr(mod, "DESCRIPTION", (mod.__doc__ or "").strip()))
-        req = list(getattr(mod, "REQUIRED_COLUMNS", ["close"]))
-        return LoadedStrategy(name=name, description=desc, required_columns=req, fn=fn, source_path=abs_path)
+    for fn_name in ("generate_target_weights", "generate_target_leverage"):
+        if hasattr(mod, fn_name) and callable(getattr(mod, fn_name)):
+            fn = getattr(mod, fn_name)
+            name = str(getattr(mod, "NAME", default_name))
+            desc = str(getattr(mod, "DESCRIPTION", (mod.__doc__ or "").strip()))
+            req = list(getattr(mod, "REQUIRED_COLUMNS", ["close"]))
+            return LoadedStrategy(name=name, description=desc, required_columns=req, fn=fn, source_path=abs_path)
 
-    # Fallback: look for BaseStrategy subclass or class with generate_target_leverage
+    # Fallback: look for BaseStrategy subclass or class with generate_target_weights / generate_target_leverage
     for _, obj in inspect.getmembers(mod, inspect.isclass):
         if obj is BaseStrategy or obj.__module__ != mod.__name__:
             continue
-        if issubclass(obj, BaseStrategy) or hasattr(obj, "generate_target_leverage"):
+        if issubclass(obj, BaseStrategy) or hasattr(obj, "generate_target_weights") or hasattr(obj, "generate_target_leverage"):
             inst = obj()
+            fn = inst.generate_target_weights if hasattr(inst, "generate_target_weights") and callable(inst.generate_target_weights) else inst.generate_target_leverage
             name = str(getattr(inst, "name", getattr(mod, "NAME", default_name)))
             desc = str(getattr(inst, "description", getattr(mod, "DESCRIPTION", "")))
             req = list(getattr(inst, "required_columns", getattr(mod, "REQUIRED_COLUMNS", ["close"])))
@@ -78,12 +82,12 @@ def load_strategy_from_file(path: str) -> LoadedStrategy:
                 name=name,
                 description=desc,
                 required_columns=req,
-                fn=inst.generate_target_leverage,
+                fn=fn,
                 source_path=abs_path,
             )
 
     raise AttributeError(
-        f"Strategy {abs_path} must define `generate_target_leverage(df)` or a `BaseStrategy` subclass."
+        f"Strategy {abs_path} must define `generate_target_leverage(df)`, `generate_target_weights(df)`, or a `BaseStrategy` subclass."
     )
 
 
@@ -93,13 +97,13 @@ def validate_strategy_columns(strategy: LoadedStrategy, master_df: pd.DataFrame)
 
 
 def check_lookahead_bias(
-    fn: Callable[[pd.DataFrame], pd.Series],
+    fn: Callable[[pd.DataFrame], SignalOutput],
     master_df: pd.DataFrame,
     *,
     split_ratio: float = 0.75,
     tail_check_bars: int = 500,
 ) -> Tuple[bool, str]:
-    """Verify strategy outputs on truncated history match full history up to the split point."""
+    """Verify strategy outputs (Series or multi-asset DataFrame) on truncated history match full history up to split."""
     n = len(master_df)
     split_idx = int(n * split_ratio)
     if split_idx < 300:
@@ -110,9 +114,14 @@ def check_lookahead_bias(
     trunc_sig = fn(trunc_df).reindex(trunc_df.index).astype(float)
 
     check_start = max(0, split_idx - tail_check_bars)
-    a = full_sig.iloc[check_start:split_idx].fillna(0.0).to_numpy()
-    b = trunc_sig.iloc[check_start:split_idx].fillna(0.0).to_numpy()
-    max_diff = float(np.max(np.abs(a - b))) if len(a) > 0 else 0.0
+    if isinstance(full_sig, pd.DataFrame) and isinstance(trunc_sig, pd.DataFrame):
+        cols = sorted(set(full_sig.columns) | set(trunc_sig.columns))
+        a = full_sig.reindex(columns=cols).iloc[check_start:split_idx].fillna(0.0).to_numpy()
+        b = trunc_sig.reindex(columns=cols).iloc[check_start:split_idx].fillna(0.0).to_numpy()
+    else:
+        a = full_sig.iloc[check_start:split_idx].fillna(0.0).to_numpy()
+        b = trunc_sig.iloc[check_start:split_idx].fillna(0.0).to_numpy()
+    max_diff = float(np.max(np.abs(a - b))) if a.size > 0 else 0.0
 
     if max_diff > 1e-8:
         split_dt = master_df.index[split_idx - 1].strftime("%Y-%m-%d")

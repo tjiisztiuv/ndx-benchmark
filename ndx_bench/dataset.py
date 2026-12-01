@@ -113,7 +113,7 @@ def compute_ndx_features(ndx_df: pd.DataFrame) -> pd.DataFrame:
     out["pct_rank_10y"] = _rolling_pct_rank(out["ma250_dev_pct"], window=2520, min_periods=252)
 
     # Realized volatility (annualized %)
-    for w in (20, 30, 60, 252):
+    for w in (10, 20, 30, 60, 252):
         out[f"rvol_{w}"] = out["ret_1d"].rolling(w, min_periods=w).std() * np.sqrt(252.0) * 100.0
     out["rvol_30_pct_rank_10y"] = _rolling_pct_rank(out["rvol_30"], window=2520, min_periods=252)
 
@@ -193,6 +193,9 @@ def build_master_dataset(
 
     _align_yf("spx", "spx_close")
     _align_yf("qqq", "qqq_adj_close")
+    _align_yf("gld", "gld_adj_close")
+    _align_yf("vustx", "vustx_adj_close")
+    _align_yf("sgov", "sgov_adj_close")
     _align_yf("vix", "vix")
     _align_yf("vxn", "vxn")
     _align_yf("vix3m", "vix3m")
@@ -204,6 +207,9 @@ def build_master_dataset(
     master["ndx_spx_ratio"] = master["close"] / master["spx_close"]
     master["ndx_spx_roc60"] = (master["ndx_spx_ratio"] / master["ndx_spx_ratio"].shift(60) - 1.0) * 100.0
     master["qqq_ret_1d"] = master["qqq_adj_close"].pct_change()
+    master["gold_ret_1d"] = master["gold"].pct_change()
+    master["gld_ret_1d"] = master["gld_adj_close"].pct_change()
+    master["bond_ret_1d"] = master["vustx_adj_close"].pct_change()
     master["dxy_roc60"] = (master["dxy"] / master["dxy"].shift(60) - 1.0) * 100.0
 
     master["vix_sma20"] = master["vix"].rolling(20, min_periods=20).mean()
@@ -216,6 +222,9 @@ def build_master_dataset(
             "ndx_spx_ratio",
             "ndx_spx_roc60",
             "qqq_ret_1d",
+            "gold_ret_1d",
+            "gld_ret_1d",
+            "bond_ret_1d",
             "dxy_roc60",
             "vix_sma20",
             "vix_5d_chg",
@@ -256,7 +265,11 @@ def build_master_dataset(
 
     # 30y-compatible real rate proxy (10Y nominal minus lagged CPI YoY)
     master["real_rate_proxy"] = master["us10y"] - master["cpi_yoy"]
-    aligned_cols.append("real_rate_proxy")
+    # SGOV total-return daily series: real SGOV Adj Close post-2020-05, spliced with DTB3 (-9bp ER) prior
+    sgov_real_ret = master["sgov_adj_close"].pct_change()
+    tbill_proxy_ret = (master["us3m"].shift(1) / 100.0 - 0.0009).clip(lower=0.0) / 252.0
+    master["sgov_ret_1d"] = sgov_real_ret.combine_first(tbill_proxy_ret)
+    aligned_cols.extend(["real_rate_proxy", "sgov_ret_1d"])
 
     # Save master CSV + metadata
     master_path = os.path.join(data_dir, "ndx_master.csv")
