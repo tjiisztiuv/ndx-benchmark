@@ -64,12 +64,15 @@ def run_backtest_window(
     *,
     strategy_name: str,
     years: Optional[int] = None,
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+    window_label: Optional[str] = None,
     config: Optional[BacktestConfig] = None,
 ) -> BacktestResult:
-    """Run T+1 vectorized backtest on a target window (10y / 20y / 30y / full).
+    """Run T+1 vectorized backtest on a target window (10y / 20y / 30y / full / custom dates).
 
     ``raw_target_leverage`` should be computed on the full ``master_df`` so all rolling
-    indicators have full warmup before slicing to ``years``.
+    indicators have full warmup before slicing to the target window.
     """
     cfg = config or BacktestConfig()
     if master_df.empty:
@@ -80,16 +83,27 @@ def run_backtest_window(
     target_full = target_full.clip(lower=cfg.min_leverage, upper=cfg.max_leverage)
 
     end_dt = master_df.index.max()
-    if years is not None:
+    if start_date is not None or end_date is not None:
+        mask = pd.Series(True, index=master_df.index)
+        if start_date is not None:
+            mask &= master_df.index >= pd.Timestamp(start_date)
+        if end_date is not None:
+            mask &= master_df.index <= pd.Timestamp(end_date)
+        win_df = master_df.loc[mask]
+        win_target = target_full.loc[mask]
+        s_tag = pd.Timestamp(start_date).strftime("%Y%m%d") if start_date else "start"
+        e_tag = pd.Timestamp(end_date).strftime("%Y%m%d") if end_date else "end"
+        win_label = window_label or f"{s_tag}~{e_tag}"
+    elif years is not None:
         start_dt = window_start_date(end_dt, years)
         mask = master_df.index >= start_dt
         win_df = master_df.loc[mask]
         win_target = target_full.loc[mask]
-        win_label = f"{years}y"
+        win_label = window_label or f"{years}y"
     else:
         win_df = master_df
         win_target = target_full
-        win_label = "full"
+        win_label = window_label or "full"
 
     if len(win_df) < 2:
         raise ValueError(f"Window {win_label} has fewer than 2 trading days.")

@@ -32,13 +32,13 @@ python3 -m ndx_bench.cli sync
 # 2. 查看数据集列与 10y/20y/30y 覆盖率
 python3 -m ndx_bench.cli inspect
 
-# 3. 评测用户策略（默认回测 10y, 20y, 30y 并与全部内置基准对比）
+# 3. 评测用户策略（默认回测 10y, 20y, 30y, 20250101~20261130 并与全部内置基准对比）
 python3 -m ndx_bench.cli eval --strategy strategies_user/template_strategy.py
 
-# 4. 可选：使用动态融资利率（DTB3 + 1.5% 利差）、现金生息与交易滑点
+# 4. 可选：自定义回测区间、动态融资利率（DTB3 + 1.5% 利差）、现金生息与交易滑点
 python3 -m ndx_bench.cli eval \
   --strategy strategies_user/template_strategy.py \
-  --windows 10y,20y,30y,full \
+  --windows 10y,20y,30y,20250101~20261130,full \
   --rate-mode dynamic --borrow-spread 0.015 --cash-yield --cost-bps 5
 ```
 

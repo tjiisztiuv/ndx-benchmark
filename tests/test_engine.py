@@ -2,6 +2,7 @@ import unittest
 import numpy as np
 import pandas as pd
 
+from ndx_bench.cli import _parse_windows
 from ndx_bench.engine import BacktestConfig, run_backtest_window
 from ndx_bench.metrics import calc_cagr, calc_drawdown_stats, summarize_result
 
@@ -39,7 +40,7 @@ class TestBacktestEngine(unittest.TestCase):
         )
         self.assertAlmostEqual(res0.strategy_returns.iloc[1], 0.0002)
 
-    def test_window_slicing_10y_20y_30y(self):
+    def test_window_slicing_10y_20y_30y_and_custom_range(self):
         idx = pd.bdate_range("1990-01-01", "2026-11-30")
         close = pd.Series(np.linspace(100.0, 1000.0, len(idx)), index=idx)
         df = pd.DataFrame({"close": close}, index=idx)
@@ -48,6 +49,20 @@ class TestBacktestEngine(unittest.TestCase):
             res = run_backtest_window(df, sig, strategy_name="bh", years=yr)
             self.assertEqual(res.window_label, f"{yr}y")
             self.assertGreaterEqual(pd.Timestamp(res.start_date), pd.Timestamp("2026-11-30") - pd.DateOffset(years=yr))
+
+        specs = _parse_windows("10y,20250101~20261130,full")
+        self.assertEqual(specs[1].label, "20250101~20261130")
+        res_custom = run_backtest_window(
+            df,
+            sig,
+            strategy_name="bh",
+            start_date=specs[1].start_date,
+            end_date=specs[1].end_date,
+            window_label=specs[1].label,
+        )
+        self.assertEqual(res_custom.window_label, "20250101~20261130")
+        self.assertGreaterEqual(res_custom.start_date, "2025-01-01")
+        self.assertLessEqual(res_custom.end_date, "2026-11-30")
 
     def test_metrics_drawdown_and_cagr(self):
         idx = pd.bdate_range("2020-01-01", periods=253)

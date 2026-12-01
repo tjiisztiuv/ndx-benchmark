@@ -6,8 +6,11 @@ import argparse
 import json
 import os
 import sys
+from dataclasses import dataclass
 from datetime import datetime
-from typing import Dict, List
+from typing import Dict, List, Optional
+
+import pandas as pd
 
 from ndx_bench.dataset import DEFAULT_DATA_DIR, ROOT_DIR, build_master_dataset, load_master_dataset
 from ndx_bench.engine import BacktestConfig, BacktestResult, run_backtest_window
@@ -24,19 +27,40 @@ from ndx_bench.strategy_api import (
 DEFAULT_REPORTS_DIR = os.path.join(ROOT_DIR, "reports")
 
 
-def _parse_windows(raw: str) -> List[tuple[str, int | None]]:
-    out: List[tuple[str, int | None]] = []
+@dataclass(frozen=True)
+class WindowSpec:
+    label: str
+    years: Optional[int] = None
+    start_date: Optional[str] = None
+    end_date: Optional[str] = None
+
+
+def _parse_windows(raw: str) -> List[WindowSpec]:
+    out: List[WindowSpec] = []
     for tok in raw.split(","):
-        t = tok.strip().lower()
+        t = tok.strip()
         if not t:
             continue
-        if t == "full":
-            out.append(("full", None))
-        elif t.endswith("y") and t[:-1].isdigit():
-            yr = int(t[:-1])
-            out.append((f"{yr}y", yr))
+        low = t.lower()
+        if low == "full":
+            out.append(WindowSpec("full"))
+        elif low.endswith("y") and low[:-1].isdigit():
+            yr = int(low[:-1])
+            out.append(WindowSpec(f"{yr}y", years=yr))
+        elif "~" in t or ":" in t:
+            sep = "~" if "~" in t else ":"
+            parts = [p.strip() for p in t.split(sep, 1)]
+            if len(parts) != 2 or (not parts[0] and not parts[1]):
+                raise ValueError(f"Invalid date range window: {tok!r}")
+            s_iso = pd.Timestamp(parts[0]).strftime("%Y-%m-%d") if parts[0] else None
+            e_iso = pd.Timestamp(parts[1]).strftime("%Y-%m-%d") if parts[1] else None
+            s_tag = pd.Timestamp(s_iso).strftime("%Y%m%d") if s_iso else "start"
+            e_tag = pd.Timestamp(e_iso).strftime("%Y%m%d") if e_iso else "end"
+            out.append(WindowSpec(f"{s_tag}~{e_tag}", start_date=s_iso, end_date=e_iso))
         else:
-            raise ValueError(f"Invalid window specification: {tok!r} (expected e.g. 10y,20y,30y,full)")
+            raise ValueError(
+                f"Invalid window specification: {tok!r} (expected e.g. 10y,20y,30y,20250101~20261130,full)"
+            )
     return out
 
 
@@ -123,7 +147,7 @@ def cmd_eval(args: argparse.Namespace) -> int:
     results_by_window: Dict[str, List[BacktestResult]] = {}
     rf_series = master_df["us3m"] if "us3m" in master_df.columns else None
 
-    for w_label, w_years in windows:
+    for w in windows:
         w_results: List[BacktestResult] = []
         w_summaries: List[dict] = []
         for s in all_strategies:
@@ -131,13 +155,16 @@ def cmd_eval(args: argparse.Namespace) -> int:
                 master_df,
                 signals_by_name[s.name],
                 strategy_name=s.name,
-                years=w_years,
+                years=w.years,
+                start_date=w.start_date,
+                end_date=w.end_date,
+                window_label=w.label,
                 config=cfg,
             )
             w_results.append(res)
             w_summaries.append(summarize_result(res, rf_series=rf_series, trading_days=cfg.trading_days))
-        results_by_window[w_label] = w_results
-        summaries_by_window[w_label] = w_summaries
+        results_by_window[w.label] = w_results
+        summaries_by_window[w.label] = w_summaries
 
     run_name = args.name or (
         "_".join(s.name for s in user_strategies) if user_strategies else f"baselines_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
@@ -145,7 +172,7 @@ def cmd_eval(args: argparse.Namespace) -> int:
     out_dir = os.path.join(args.reports_dir, run_name)
     report_path = generate_evaluation_report(
         out_dir,
-        window_order=[w[0] for w in windows],
+        window_order=[w.label for w in windows],
         summaries_by_window=summaries_by_window,
         results_by_window=results_by_window,
         highlight_names=highlight_names,
@@ -155,9 +182,9 @@ def cmd_eval(args: argparse.Namespace) -> int:
     )
 
     # Print concise terminal summary
-    for w_label, _ in windows:
-        print(f"\n=== {w_label.upper()} ===")
-        for r in summaries_by_window[w_label]:
+    for w in windows:
+        print(f"\n=== {w.label.upper()} ===")
+        for r in summaries_by_window[w.label]:
             tag = "*" if r["strategy"] in highlight_names else " "
             print(
                 f"{tag} {r['strategy']:24s} | NAV={r['final_nav']:7.2f}x | "
@@ -184,7 +211,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_eval = sub.add_parser("eval", help="Backtest user strategy (.py) across 10y/20y/30y against baselines")
     p_eval.add_argument("--strategy", "-s", action="append", help="Path to user .py strategy file (can repeat)")
     p_eval.add_argument("--baselines", default="all", help="Comma-separated baselines or 'all' or 'none'")
-    p_eval.add_argument("--windows", default="10y,20y,30y", help="Comma-separated windows (e.g. 10y,20y,30y,full)")
+    p_eval.add_argument("--windows", default="10y,20y,30y,20250101~20261130", help="Comma-separated windows (e.g. 10y,20y,30y,20250101~20261130,full)")
     p_eval.add_argument("--rate-mode", choices=["fixed", "dynamic"], default="fixed", help="Financing rate model")
     p_eval.add_argument("--financing-rate", type=float, default=0.05, help="Fixed annual borrow rate (default 0.05)")
     p_eval.add_argument("--borrow-spread", type=float, default=0.015, help="Spread over DTB3 in dynamic mode")
