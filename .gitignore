@@ -1,0 +1,17 @@
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.venv/
+.DS_Store
+
+# Generated runtime data & reports (reproducible via `python3 -m ndx_bench.cli sync` / `eval`)
+data/raw/*.csv
+data/ndx_master.csv
+data/dataset_meta.json
+reports/*
+!reports/.gitkeep
+!data/.gitkeep
+!data/raw/.gitkeep
